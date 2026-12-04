@@ -109,6 +109,7 @@ const LABEL_KEEP_OUT = [
   { x: 0, y: 0, w: W, h: 60 },                    // top bar
   { x: W - 300, y: 58, w: 300, h: H - 70 },       // discovery log
   { x: 8, y: H - 200, w: 236, h: 196 },           // minimap
+  { x: 0, y: H - 26, w: W, h: 26 },                // bottom controls-hint strip
 ];
 
 // `baselineY` is the text baseline; `halfW` is half the label's pixel width.
