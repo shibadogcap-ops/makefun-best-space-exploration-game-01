@@ -67,6 +67,35 @@ function bar(ctx, x, y, w, h, frac, color, back = '#101a30') {
   ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
 }
 
+// Word-wrap `str` to `maxW` pixels (monospace). Returns an array of lines.
+function wrapText(ctx, str, maxW, opts = {}) {
+  ctx.save();
+  ctx.font = `${opts.bold ? 'bold ' : ''}${opts.size || 12}px monospace`;
+  const words = String(str).split(/\s+/).filter(Boolean);
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    const t = cur ? `${cur} ${w}` : w;
+    if (cur && ctx.measureText(t).width > maxW) {
+      lines.push(cur);
+      cur = w;
+    } else {
+      cur = t;
+    }
+  }
+  if (cur) lines.push(cur);
+  ctx.restore();
+  return lines;
+}
+
+// Draw `str` wrapped to `maxW` starting at (x, y); returns height consumed.
+function drawWrapped(ctx, str, x, y, maxW, opts = {}) {
+  const lh = Math.round((opts.size || 12) * 1.45);
+  const lines = wrapText(ctx, str, maxW, opts);
+  lines.forEach((line, i) => text(ctx, line, x, y + i * lh, opts));
+  return lines.length * lh;
+}
+
 function fmtTime(sec) {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
@@ -419,12 +448,14 @@ function drawStarmapPanel(ctx, state, selId, dc) {
 
   text(ctx, sys.name.toUpperCase(), px + 14, py + 26, { size: 16, color: '#9adfff', bold: true });
   text(ctx, `Star: ${sys.starName}`, px + 14, py + 44, { size: 11, color: '#7a8db0' });
-  text(ctx, sys.starDesc, px + 14, py + 66, { size: 11, color: '#a8bce0' });
-  // wrap flavor crudely into two lines
-  const flavor = sys.flavor.length > 58 ? sys.flavor.slice(0, 57) + '…' : sys.flavor;
-  text(ctx, flavor, px + 14, py + 86, { size: 10, color: '#5a7199' });
 
-  let yy = py + 116;
+  // wrapped description + flavor so nothing crosses the panel's right edge
+  let yy = py + 62;
+  yy += drawWrapped(ctx, sys.starDesc, px + 14, yy, pw - 28,
+    { size: 11, color: '#a8bce0' }) + 8;
+  const flavor = sys.flavor.length > 110 ? `${sys.flavor.slice(0, 109)}…` : sys.flavor;
+  yy += drawWrapped(ctx, flavor, px + 14, yy, pw - 28,
+    { size: 10, color: '#5a7199' }) + 12;
   const row = (label, value, color = '#cfe0ff') => {
     text(ctx, label, px + 14, yy, { size: 10, color: '#7a8db0' });
     text(ctx, value, px + pw - 14, yy, { size: 11, color, align: 'right' });
@@ -467,7 +498,7 @@ export function drawDock(ctx, state) {
 
   const st = state.currentSystem.station;
   const pw = 720;
-  const ph = 560;
+  const ph = 540;
   const px = (W - pw) / 2;
   const py = (H - ph) / 2;
   panel(ctx, px, py, pw, ph, 'rgba(6,12,26,0.94)', '#3a5a8a');
@@ -479,13 +510,13 @@ export function drawDock(ctx, state) {
   const mf = maxFuel(state);
   const fuelFrac = ship.fuel / mf;
 
-  // left column: fuel + refuel
+  // left column: fuel + refuel + vitals
   const lx = px + 24;
   let yy = py + 84;
   text(ctx, 'FUEL', lx, yy, { size: 11, color: '#7a8db0' });
   bar(ctx, lx + 40, yy - 10, 200, 12, fuelFrac, fuelFrac < 0.25 ? '#ff6a5c' : '#5ad08a');
   text(ctx, `${Math.ceil(ship.fuel)} / ${Math.round(mf)}`, lx + 250, yy, { size: 11, color: '#cfe0ff' });
-  yy += 30;
+  yy += 34;
 
   const missing = Math.max(0, mf - ship.fuel);
   const refuelCost = Math.ceil(missing * FUEL.refuelCostPerUnit);
@@ -494,15 +525,26 @@ export function drawDock(ctx, state) {
   yy += 52;
 
   text(ctx, `Credits: ${fmtCredits(state.credits)} CR`, lx, yy, { size: 13, color: '#ffd98a', bold: true });
-  yy += 26;
-  text(ctx, `Hull ${Math.ceil(ship.hull)}/${maxHull(state)} · Shields ${Math.ceil(ship.shields)}/${maxShields(state)}`,
-    lx, yy, { size: 11, color: '#8fa3c8' });
+  yy += 28;
 
-  // right column: upgrades
-  const ux = px + 300;
-  let uy = py + 84;
+  const mh = maxHull(state);
+  const ms = maxShields(state);
+  text(ctx, 'HULL', lx, yy, { size: 10, color: '#7a8db0' });
+  bar(ctx, lx + 40, yy - 9, 160, 10, ship.hull / mh, ship.hull / mh < 0.3 ? '#ff5a5a' : '#5ad08a');
+  text(ctx, `${Math.ceil(ship.hull)}/${mh}`, lx + 210, yy, { size: 10, color: '#cfe0ff' });
+  yy += 26;
+  text(ctx, 'SHD', lx, yy, { size: 10, color: '#7a8db0' });
+  bar(ctx, lx + 40, yy - 9, 160, 10, ship.shields / ms, '#5ac8ff');
+  text(ctx, `${Math.ceil(ship.shields)}/${ms}`, lx + 210, yy, { size: 10, color: '#cfe0ff' });
+
+  // right column: upgrades — starts clearly below the fuel/refuel block and
+  // every row (incl. the price button) stays inside the panel with >=12px
+  // clearance from the panel's right edge.
+  const ux = px + 330;
+  const rowW = px + pw - 16 - ux; // row right edge = px + pw - 16
+  let uy = py + 170;
   text(ctx, 'UPGRADES', ux, uy, { size: 12, color: '#9adfff', bold: true });
-  uy += 22;
+  uy += 24;
 
   for (const [key, def] of Object.entries(UPGRADES)) {
     const lvl = ship.upgrades[key] || 0;
@@ -512,29 +554,31 @@ export function drawDock(ctx, state) {
 
     // row bg
     ctx.fillStyle = 'rgba(16,26,48,0.8)';
-    ctx.fillRect(ux, uy - 12, pw - 340, 54);
+    ctx.fillRect(ux, uy - 10, rowW, 50);
     ctx.strokeStyle = 'rgba(60,90,140,0.4)';
-    ctx.strokeRect(ux + 0.5, uy - 11.5, pw - 341, 53);
+    ctx.strokeRect(ux + 0.5, uy - 9.5, rowW - 1, 49);
 
-    text(ctx, def.name, ux + 10, uy + 4, { size: 12, color: '#dfe9ff', bold: true });
-    text(ctx, `${def.desc} · Lv ${lvl}/${def.maxLevel}`, ux + 10, uy + 20, { size: 9, color: '#7a8db0' });
+    text(ctx, def.name, ux + 10, uy + 5, { size: 12, color: '#dfe9ff', bold: true });
+    text(ctx, def.desc, ux + 10, uy + 21, { size: 9, color: '#7a8db0' });
 
-    // pips
+    // price button: pinned to the row's right edge, well inside the panel
+    const bw = 74;
+    const bx = ux + rowW - 10 - bw;
+
+    // level pips, right-aligned just left of the button
     for (let i = 0; i < def.maxLevel; i++) {
       ctx.fillStyle = i < lvl ? '#7affd4' : 'rgba(90,120,180,0.25)';
-      ctx.fillRect(ux + pw - 340 + 10 + i * 12, uy + 8, 8, 8);
+      ctx.fillRect(bx - 10 - (def.maxLevel - i) * 12, uy + 14, 8, 8);
     }
 
     const label = maxed ? 'MAX' : `${price} CR`;
-    const bw = 76;
-    const bx = ux + pw - 340 + 10 + def.maxLevel * 12 + 12;
     ctx.fillStyle = maxed ? '#1a2238' : afford ? '#1d4a3a' : '#2a2238';
     ctx.fillRect(bx, uy - 4, bw, 22);
     ctx.strokeStyle = maxed ? '#3a4a6e' : afford ? '#7affd4' : '#6a5a4a';
     ctx.strokeRect(bx + 0.5, uy - 3.5, bw - 1, 21);
     text(ctx, label, bx + bw / 2, uy + 12, { size: 10, color: maxed ? '#5a7199' : afford ? '#b8ffe8' : '#ffb08a', align: 'center' });
     if (!maxed) region(bx, uy - 4, bw, 22, `upgrade:${key}`);
-    uy += 62;
+    uy += 56;
   }
 
   // leave button

@@ -74,7 +74,7 @@ export function drawBackground(ctx, state) {
     const rad = blob.r;
     if (sx < -rad || sx > W + rad || sy < -rad || sy > H + rad) continue;
     const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, rad);
-    grad.addColorStop(0, `rgba(${r},${g},${b},0.055)`);
+    grad.addColorStop(0, `rgba(${r},${g},${b},0.075)`);
     grad.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = grad;
     ctx.fillRect(sx - rad, sy - rad, rad * 2, rad * 2);
@@ -101,6 +101,28 @@ export function drawBackground(ctx, state) {
     ctx.fill();
   }
   ctx.globalAlpha = 1;
+}
+
+// HUD panels (approximated) that world-space name labels must never slide
+// underneath — a label may be omitted, but never drawn half-hidden.
+const LABEL_KEEP_OUT = [
+  { x: 0, y: 0, w: W, h: 60 },                    // top bar
+  { x: W - 300, y: 58, w: 300, h: H - 70 },       // discovery log
+  { x: 8, y: H - 200, w: 236, h: 196 },           // minimap
+];
+
+// `baselineY` is the text baseline; `halfW` is half the label's pixel width.
+// Labels are also dropped when they would leave the canvas entirely.
+function labelHitsPanel(sx, baselineY, halfW) {
+  const top = baselineY - 13;
+  const bottom = baselineY + 4;
+  if (top < 0 || bottom > H) return true;
+  for (const p of LABEL_KEEP_OUT) {
+    if (sx + halfW > p.x && sx - halfW < p.x + p.w && bottom > p.y && top < p.y + p.h) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -677,13 +699,14 @@ export function drawFlightScene(ctx, state) {
       ctx.arc(sx, sy, body.radius + 6, 0, Math.PI * 2);
       ctx.stroke();
     }
-    // name label when reasonably close to screen centre
+    // name label when reasonably close to screen centre (and not under a panel)
     const dShip = Math.hypot(p.x - state.ship.x, p.y - state.ship.y);
-    if (dShip < 700) {
+    const labelY = sy + body.radius + 16;
+    if (dShip < 700 && !labelHitsPanel(sx, labelY, body.name.length * 3.4 + 6)) {
       ctx.fillStyle = 'rgba(200,220,255,0.75)';
       ctx.font = '11px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(body.name, sx, sy + body.radius + 16);
+      ctx.fillText(body.name, sx, labelY);
     }
   }
 
@@ -693,11 +716,12 @@ export function drawFlightScene(ctx, state) {
     if (sx > -200 && sx < W + 200 && sy > -200 && sy < H + 200) {
       drawStation(ctx, state, sx, sy);
       const dShip = Math.hypot(sys.station.x - state.ship.x, sys.station.y - state.ship.y);
-      if (dShip < 800) {
+      const labelY = sy - sys.station.radius - 14;
+      if (dShip < 800 && !labelHitsPanel(sx, labelY, sys.station.name.length * 3.7 + 6)) {
         ctx.fillStyle = 'rgba(200,220,255,0.8)';
         ctx.font = '12px monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(sys.station.name, sx, sy - sys.station.radius - 14);
+        ctx.fillText(sys.station.name, sx, labelY);
       }
     }
   }

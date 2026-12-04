@@ -51,6 +51,10 @@ function stageCover(state, rng) {
   state.mode = 'FLIGHT';
   fullVitals(state, { fuelFrac: 0.62, credits: 1240, hull: 88 });
 
+  const t = state.time;
+  const meridian = bodyByName(sys, 'Meridian');
+  const mp = bodyPosition(meridian, t);
+
   // discoveries: 3 log entries
   for (const name of ['Meridian', 'The Quiet Ring', 'Solara Dock']) {
     const b = bodyByName(sys, name);
@@ -58,21 +62,57 @@ function stageCover(state, rng) {
   }
   state.credits = 1240; // recordDiscovery added salvage — pin the HUD number
 
-  // ship drifting between the ringed planet and the station, mid-thrust
-  setShip(state, -330, -170, 55, -35);
-  state.ship.thrusting = true;
-  state.ship.autopilot = { x: -620, y: -380 }; // drift line toward Meridian
+  // Composition for 1280x800 (discovery log owns x>=~988, minimap bottom-left):
+  //  - Meridian, the ringed planet, large in the upper-left at screen ~(320,190)
+  //  - ship mid-frame at centre with a visible thrust flame
+  //  - Solara Dock station lower-right but fully left of the log panel
+  //  - Caldera as a smaller second planet upper-right
+  //  - a dense asteroid cluster and a nebula wash behind the planet
+  const camX = mp.x + 320; // world->screen: sx = wx - cam + 640
+  const camY = mp.y + 210; //                     sy = wy - cam + 400
+  const toWorld = (sx, sy) => ({ x: camX + sx - 640, y: camY + sy - 400 });
 
-  // scatter a deterministic asteroid cluster in frame
+  setShip(state, camX, camY, 65, 45);
+  state.ship.thrusting = true;
+  state.ship.autopilot = { x: camX + 240, y: camY + 120 }; // waypoint marker lower-right
+
+  // restage set dressing (frozen shot — safe to move bodies/station)
+  const stPos = toWorld(840, 590);
+  sys.station.x = stPos.x;
+  sys.station.y = stPos.y;
+
+  const caldera = bodyByName(sys, 'Caldera');
+  if (caldera) {
+    const cp = toWorld(930, 185);
+    caldera.x = cp.x;
+    caldera.y = cp.y;
+    caldera.orbit = 0;
+  }
+
+  // the 'Solara Dock' site body duplicates the station — park it offscreen
+  const site = bodyByName(sys, 'Solara Dock');
+  if (site) {
+    site.x = 2600;
+    site.y = 2400;
+    site.orbit = 0;
+  }
+
+  // dense asteroid cluster scattered through the left/centre/bottom frame
   const field = sys.hazards.find((h) => h.kind === 'asteroid');
   if (field) {
-    for (let i = 0; i < 9; i++) {
-      const a = rng.range(0, Math.PI * 2);
-      const rr = rng.range(60, 240);
+    const spots = [
+      [170, 330], [130, 470], [255, 585], [400, 655], [545, 665],
+      [700, 645], [865, 470], [925, 320], [665, 250], [485, 330],
+      [785, 330], [300, 470], [610, 545], [870, 700], [950, 540],
+    ];
+    for (const [sx, sy] of spots) {
+      const jx = sx + rng.range(-30, 30);
+      const jy = sy + rng.range(-30, 30);
+      const w = toWorld(jx, jy);
       field.rocks.push({
-        x: -560 + Math.cos(a) * rr,
-        y: -330 + Math.sin(a) * rr * 0.7,
-        radius: rng.range(9, 22),
+        x: w.x,
+        y: w.y,
+        radius: rng.range(9, 24),
         spin: rng.range(-1.4, 1.4),
         verts: Array.from({ length: 7 }, () => rng.range(0.7, 1.3)),
       });
@@ -101,12 +141,49 @@ function stageScan(state, rng) {
   state.mode = 'FLIGHT';
   fullVitals(state, { fuelFrac: 0.7, credits: 900, hull: 100 });
 
-  const p = bodyPosition(derelict, 0);
-  setShip(state, p.x + 150, p.y - 90, -12, 8);
+  const p = bodyPosition(derelict, state.time);
 
-  // the scan has just completed — ring + banner + log entry
+  // park Ashfall so its limb enters frame at the left edge (planet edge)
+  const shipX = p.x + 64;
+  const shipY = p.y - 56;
+  const ashfall = bodyByName(sys, 'Ashfall');
+  if (ashfall) {
+    ashfall.x = shipX - 580; // screen x = 60
+    ashfall.y = shipY - 280; // screen y = 120
+    ashfall.orbit = 0;
+  }
+
+  setShip(state, shipX, shipY, -18, 12);
+  state.ship.thrusting = true;
+
+  // discoveries: the derelict plus the planet now at frame edge
   const entry = recordDiscovery(state, derelict);
-  state.scanFx.push({ x: p.x, y: p.y, t: 15, dur: 30 });
+  if (ashfall) recordDiscovery(state, ashfall);
+  state.credits = 900; // pin the HUD number after salvage credits
+
+  // a few asteroids drifting near the wreck so the frame isn't empty
+  const field = sys.hazards.find((h) => h.kind === 'asteroid');
+  if (field) {
+    const spots = [
+      [p.x - 190, p.y - 90],
+      [p.x + 210, p.y - 140],
+      [p.x - 60, p.y + 170],
+    ];
+    for (const [rx, ry] of spots) {
+      field.rocks.push({
+        x: rx + rng.range(-20, 20),
+        y: ry + rng.range(-20, 20),
+        radius: rng.range(10, 22),
+        spin: rng.range(-1.4, 1.4),
+        verts: Array.from({ length: 7 }, () => rng.range(0.7, 1.3)),
+      });
+    }
+  }
+
+  // the scan has just completed — expanding rings reaching toward the ship.
+  // dur is long so the rings are still mid-expansion whenever the shot fires.
+  state.scanFx.push({ x: p.x, y: p.y, t: 48, dur: 60 });
+  state.scanFx.push({ x: p.x, y: p.y, t: 20, dur: 60 });
   state.banner = {
     text: `DISCOVERY: ${derelict.name.toUpperCase()}`,
     sub: `${derelict.kind} · +${entry ? entry.credits : 0} credits logged`,
