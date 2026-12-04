@@ -1,0 +1,6 @@
+{
+  "name": "starlight-drift-game",
+  "private": true,
+  "type": "module",
+  "description": "STARLIGHT DRIFT — 2D canvas space exploration game (browser, no build step)."
+}

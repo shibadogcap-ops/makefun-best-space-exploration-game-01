@@ -11,6 +11,7 @@ Open `game/index.html` in a browser (or serve the repo and visit the page). All 
 - **E** or the SCAN button: scan a nearby planet, site, anomaly, derelict, or artifact
 - **Space**: fire at hostile drones
 - **M**: open the star map to plan jumps between systems (jumping costs fuel proportional to distance)
+- **Esc**: pause    **N**: mute audio
 - **Dock at a station** to buy upgrades (fuel tank, scanner, shields, engine, cargo) and refuel for credits
 - Survive hull and shield damage; watch the HUD for fuel, credits, hull, shields, current system, discovery log, and minimap
 
